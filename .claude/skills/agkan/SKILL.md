@@ -13,6 +13,16 @@ description: Use when managing tasks with the agkan CLI tool - creating, listing
 
 ---
 
+## Task Reference Notation
+
+Use `agkan#<id>` for agkan task references in prose, including user updates, commit messages, PR bodies, and task comments and bodies. Bare numbers such as `10` and references such as `#10` can be confused with GitHub PR or issue numbers.
+
+- Agkan task reference: `agkan#10`
+- GitHub PR or issue reference: `#10`
+- `agkan` CLI argument: pass the numeric ID without a prefix, as in `agkan task get 10`.
+
+---
+
 ## Quick Reference
 
 ### Agent Guide

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **agkan**: 文章中のタスク参照を `agkan#<id>` に統一し、GitHub の PR・Issue 番号との混同を防ぐ
+
 ## [0.21.1] - 2026-10-27
 
 ### Fixed
