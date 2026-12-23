@@ -63,7 +63,7 @@ Review backlog tasks to assess decomposition, implementation readiness, and prio
 
 ### 3. agkan-run
 
-Pick the highest priority "ready" task, implement it, create a pull request, and mark it as done.
+Pick the highest-priority eligible "ready" task, implement it, create a pull request, and move it to "review".
 
 **Use Cases:**
 - Selecting the next highest-priority task from the ready queue
@@ -79,8 +79,8 @@ Pick the highest priority "ready" task, implement it, create a pull request, and
 1. Fetch all ready tasks
 2. Evaluate priority using importance and tag hierarchy
 3. Select the highest-priority task
-4. Delegate implementation to a sub-agent
-5. Mark the task as complete or move to next task
+4. Delegate implementation to a sub-agent following agkan-subtask
+5. Check the resulting status and continue with the next eligible task
 
 ### 4. agkan-subtask
 
@@ -101,8 +101,9 @@ Implement a selected task in isolation, handle in_progress status updates, branc
 1. Update task status to "in_progress"
 2. Create a feature branch
 3. Implement the task
-4. Create and submit a pull request
-5. Update task status to "review"
+4. Create or update the pull request
+5. Update completed checklist items and review the implementation
+6. Update task status to "review"
 
 ### 5. agkan-run-direct
 
