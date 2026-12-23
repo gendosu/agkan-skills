@@ -102,7 +102,8 @@ the task `in_progress`.
 Then resolve `EFFECTIVE_BASE` (snippet above) and check for conflicts with it:
 
 ```bash
-git merge-base --is-ancestor origin/$EFFECTIVE_BASE HEAD
+# Fast-forwards a branch without commits of its own; fails only if it has diverged
+git merge --ff-only "origin/$EFFECTIVE_BASE"
 ```
 
 If this check fails (exit code non-zero), the branch has diverged and there may be
@@ -253,6 +254,7 @@ If an error, permission denial, or user interruption prevents completing any of 
 ### 6. Create PR
 
 > An open PR is required after a verified push, before advancing to Steps 7–10.
+> Do not skip this step for any reason, including approaching context limits.
 
 Do not include agkan task IDs in GitHub PR or issue titles, bodies, or comments, even when copying text from a task or commit. This applies to all formats, including prefixed IDs, bare numbers, and task URLs containing IDs.
 

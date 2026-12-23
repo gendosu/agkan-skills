@@ -151,7 +151,8 @@ the task `in_progress`. Mark checks you could not run as "Not run."
 ### 5. Commit
 
 > Committing and pushing the implementation is required and must not be skipped.
-> This step must complete before advancing to Steps 7 and 8.
+> This step must complete before advancing to Steps 7 and 8. Once Step 4 passes, do
+> not skip the commit for any reason, including approaching context limits.
 
 On resume, if the implementation is already committed, verify the task diff
 using the base from Step 7 and rerun Step 4 on the current code. Reuse those
