@@ -77,7 +77,8 @@ Evaluate tasks in descending order using the following criteria and select the t
 **Skip tasks with `will-do-later` tag:**
 Tasks with the `will-do-later` tag are intentionally postponed tasks. Skip them **unless** they are in `ready` status — a task promoted to `ready` is executable regardless of the tag.
 
-Also skip any task whose ID was recorded as skipped in Step 5b earlier in this session (its run model cannot be launched from this skill).
+Also skip any task whose ID was recorded as skipped in Step 5b or Step 7 earlier
+in this session.
 
 **Priority (read from the `priority` field in the list JSON response):**
 ```
@@ -90,15 +91,23 @@ bug > security > improvement > test > performance > refactor > docs
 ```
 
 **If there are child tasks or blocker tasks**
-Prioritize the target child tasks or blocker tasks (same importance and tag criteria apply)
+Prioritize child tasks or blocker tasks that are themselves eligible ready tasks
+(same importance and tag criteria apply). Apply Step 4 before selecting any task.
 
 ### 4. Check for blockers
 
 ```bash
-agkan task block list <id> --json
+BLOCKERS=$(agkan task block list <id> --json) &&
+  jq -e 'all(.blockedBy[]; .status == "done" or .status == "review")' <<< "$BLOCKERS"
 ```
 
-If there are incomplete tasks in `blockedBy`, do not select that task. Instead, select a different task or process the blocker task first.
+The candidate passes this check when every blocker is `done` or `review`,
+including when there are no blockers. Otherwise, skip the candidate and consider
+the next eligible ready task. If the check fails to retrieve or parse the blockers,
+report the error and skip the candidate.
+
+When any blocker is in `review`, `agkan-subtask` Step 2 makes the final stacking
+decision.
 
 ### 5. Update task to in_progress
 
@@ -200,8 +209,10 @@ agkan task get <id> --json
 ```
 
 If the task is still `in_progress`, report any recorded error or blocker from the
-task body or the implementation result. Leave the status unchanged and proceed to
-Step 8. The `agkan-subtask` procedure owns the transition to `review`.
+task body or the implementation result. Leave the status unchanged and record the
+task ID as skipped for this session (Step 3), including when Step 2 of
+`agkan-subtask` found a stacking exception. The `agkan-subtask` procedure owns the
+transition to `review`. Continue to Step 8.
 
 ### 8. Handle interruptions, then ALWAYS re-fetch and continue
 
@@ -226,7 +237,8 @@ Re-fetch the task list to pick up any newly added ready tasks:
 agkan task list --status ready --json
 ```
 
-If there are no termination instructions from the user and ready tasks exist (including newly added ones), select the next task and repeat from step 3 of the workflow.
+If there are no termination instructions from the user and ready tasks exist
+(including newly added ones), return to Step 3 to select the next eligible task.
 
 If no eligible ready tasks remain (including when all remaining tasks were skipped), report any skipped tasks and end the session.
 
@@ -246,15 +258,15 @@ ending the session.
 ## Priority Determination Flow
 
 ```
-Todo task list
+Ready task list
     ↓
 Sort by priority (Critical → High → Medium → Low)
     ↓
 Multiple tasks with same priority?
    Yes → Sort by tag priority (bug → security → ... → docs)
-   No  → Select top task
+   No  → Keep priority order
     ↓
-Select 1 task and start work
+Apply session skips and the blocker check, then start the top eligible ready task
 ```
 
 ---
