@@ -9,6 +9,22 @@ agkan-skills プラグインの主な変更をこのファイルに記録しま�
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-23
+
+### 追加
+
+- **agkan-subtask / agkan-subtask-direct**: 中断したタスクを再開するとき、既存のブランチをタスク ID で探して再利用するようにした。`agkan-subtask` では、オープン中の PR も head ブランチで探す。検索に失敗した場合や候補が複数ある場合は、タスクを `in_progress` のまま残す (#113)
+
+### 変更
+
+- **agkan-subtask / agkan-subtask-direct**: 完了前に検証の証拠を残すことを必須にした。記録先は、`agkan-subtask` が PR の本文、`agkan-subtask-direct` がタスクの本文。必要な確認を実行できない場合は `in_progress` のまま残す (#113)
+- **agkan-subtask / agkan-subtask-direct**: 以前のセッションの分も含め、タスクの全コミットをレビューするようにした。major の指摘は修正するか理由を記録し、修正後の再レビューは最大2回とする (#113)
+
+### 修正
+
+- **agkan-run-direct**: コミットがあるだけでタスクを `done` にしないよう修正。`agkan-subtask-direct` の完了条件をすべて満たす必要がある (#113)
+- **agkan-subtask**: 独自のコミットがないタスクブランチを、ベースブランチが進んだ後でも再開できるよう修正 (#113)
+
 ## [0.22.0] - 2026-12-23
 
 ### 追加

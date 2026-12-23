@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-23
+
+### Added
+
+- **agkan-subtask / agkan-subtask-direct**: Recover an interrupted task by finding its existing branch by task ID, and in `agkan-subtask` its open PR by head branch, instead of creating duplicates. If a lookup fails or finds several candidates, the task stays `in_progress` (#113)
+
+### Changed
+
+- **agkan-subtask / agkan-subtask-direct**: Require verification evidence before completion, recorded in the PR body (`agkan-subtask`) or the task body (`agkan-subtask-direct`). If a required check cannot be run, the task stays `in_progress` (#113)
+- **agkan-subtask / agkan-subtask-direct**: Review every commit of the task, including those from earlier sessions. Major findings must be fixed or have a recorded reason, and fixes are re-reviewed at most twice (#113)
+
+### Fixed
+
+- **agkan-run-direct**: Do not mark a task `done` just because a commit exists. All completion conditions in `agkan-subtask-direct` must be met (#113)
+- **agkan-subtask**: Resume a task branch that has no commits of its own after the base branch has moved forward (#113)
+
 ## [0.22.0] - 2026-12-23
 
 ### Added
