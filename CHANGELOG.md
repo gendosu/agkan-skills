@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-23
+
+### Added
+
+- **env-guard**: Bundle the environment guard for Claude Code, Codex CLI, and Grok Build Terminal UI while preserving Antigravity CLI support. The guard blocks shell commands that print the whole environment. Codex CLI and Grok Build require you to trust the hook or plugin after installation (#111)
+
+### Changed
+
+- **agkan-run**: Select ready tasks whose unfinished blockers are all in `review`, so they can be stacked on the blockers' open PRs (#110)
+
+### Fixed
+
+- **agkan-run**: Delegate to the full `agkan-subtask` workflow so checklist updates, stack base resolution, and self-review are handled before a task moves to `review` (#110)
+- **agkan-run / agkan-subtask**: Treat `closed` blockers as resolved, so tasks they blocked can be selected (#110)
+
 ## [0.21.3] - 2026-12-21
 
 ### Changed
