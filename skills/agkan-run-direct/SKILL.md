@@ -128,7 +128,7 @@ permission denied, etc.), do NOT update the task status to done. Leave the task 
 agkan task get <id> --json
 agkan task update <id> body "<existing body>\n\nError: <error description>"
 ```
-Only update to done if implementation and all commits/pushes succeeded.
+Only update to done after all completion conditions in agkan-subtask-direct Step 8 are met.
 
 ## Effort
 Thoroughness level for this session: <RUN_EFFORT>
@@ -155,19 +155,10 @@ agkan task get <id> --json
 > been resolved, ensure the sub-agent completes its implementation steps (commit,
 > push) before evaluating the guard below.
 
-If the status is still `in_progress`, determine whether the sub-agent encountered a critical error (git push failure, commit failure, permission error). Check the task body for any recorded error messages.
-
-- **If a critical error occurred**: Do NOT update to `done`. Leave the task as `in_progress` so the issue can be resolved manually.
-- **If only task management operations were performed** (comment additions, body updates, discussion — no actual commits): Do NOT update to `done`. Leave the task as `in_progress`.
-- **If the task body contains an error about no commit being made** (silent failure surfaced by the sub-agent): Do NOT update to `done`. Leave the task as `in_progress`.
-- **If implementation succeeded** (at least one `git commit` was made and pushed) but the sub-agent forgot to update the status, verify with `git log --oneline -1` and update manually only if a commit exists:
-
-```bash
-# Verify a commit was actually made before marking done
-git log --oneline -1
-# Only if a commit is confirmed:
-agkan task update <id> status done
-```
+If the status is still `in_progress`, check the task body for any recorded error
+or missing verification. Leave the status unchanged unless all completion
+conditions in agkan-subtask-direct Step 8 can be confirmed and that step was
+missed. Use that step for any manual transition.
 
 **The following do NOT qualify as implementation success:**
 - `agkan task comment add` (comment additions only)
@@ -215,4 +206,4 @@ See the canonical definition in `agkan/SKILL.md` (Tag Priority section).
 - Always select only one task (do not work on multiple tasks simultaneously)
 - If no tasks exist, end the session
 - Do not create branches or PRs (commit directly to the current branch)
-- Static analysis checks and the task status update to `done` follow the agkan-subtask-direct procedure, including its completion and error checks. The sub-agent performs these steps when delegated; if delegation is unavailable or disallowed, the current agent performs the same steps directly.
+- Verification and the task status update to `done` follow the agkan-subtask-direct procedure, including its completion and error checks. The sub-agent performs these steps when delegated; if delegation is unavailable or disallowed, the current agent performs the same steps directly.

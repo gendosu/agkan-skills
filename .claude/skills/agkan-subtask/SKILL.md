@@ -158,6 +158,23 @@ Implement according to the task content.
 Load and follow the `key-guidelines` skill via the environment's skill mechanism,
 its resolved path, or the supplied instructions.
 
+#### Verification before Step 5
+
+Run the tests relevant to the change and the project's configured lint and type
+checks before committing. For a task tagged `bug`, show the reproduction failing
+before the fix and passing after it. If a reproduction test is impractical,
+record why and report the closest check you performed and its result. If no
+tests apply (for example, a docs-only change), record the substitute check and
+its result.
+
+Record the commands, their results, and any checks not run with the reason.
+A check failure is acceptable only after confirming and recording the same
+failure on the effective base with the same check. For any other failure, or
+when a required check cannot be run or is prohibited, record the evidence in
+the task body and stop with the task `in_progress`. Mark checks you could not
+run as "Not run." Also update the verification section of any known existing PR
+as described in Step 6.
+
 ### 5. Commit and Push
 
 Stage files by specifying them explicitly. Do not use `git add -A` as it risks including unintended files such as `.env` or credentials.
@@ -194,7 +211,16 @@ If an error, permission denial, or user interruption prevents completing any of 
 
 Do not include agkan task IDs in GitHub PR or issue titles, bodies, or comments, even when copying text from a task or commit. This applies to all formats, including prefixed IDs, bare numbers, and task URLs containing IDs.
 
-If a `PR:` label was found in the task body (Step 2), skip PR creation — the existing PR will be updated automatically when commits are pushed to the branch.
+Include a verification section in the PR body with commands run, results, and
+checks not run with their reasons. Use the repository PR template's verification
+section if available.
+
+If a `PR:` label was found in the task body (Step 2), reuse the PR. Fetch its
+current body with `gh pr view <PR URL> --json body -q .body`, replace only its
+verification section (add it if absent), and submit the preserved body with
+`gh pr edit <PR URL> --body-file <updated-file>`. Use the same procedure when
+verification results change after review. If fetching the body fails, stop
+without editing it.
 
 Otherwise, create a new PR. Always create the initial PR as a **draft**, regardless of whether implementation is complete:
 
@@ -291,7 +317,10 @@ Thoroughness/effort level: <REVIEW_EFFORT>
 )
 ```
 
-If the code reviewer identifies critical issues, fix them, commit and push the fixes, before proceeding.
+If the code reviewer identifies critical issues, fix them, rerun the affected
+checks from Step 4 before committing the fixes, and push. Update the PR's
+verification section using the latest results (Step 6). Apply Step 4's failure
+and "Not run" rules to these reruns.
 
 ### 10. Update Task to Review
 
@@ -302,6 +331,7 @@ Only execute this step if implementation succeeded — specifically, if ALL of t
 - Actual code/file changes were committed (not just task management operations)
 - `git push` completed without errors
 - PR was created or already exists
+- Step 4's verification requirements are satisfied and the PR contains the latest evidence (Step 6)
 - Checklist items were updated when applicable (Step 8), and the implementation was reviewed (Step 9)
 
 > **Scope note**: The interruption guard below applies **only to this status

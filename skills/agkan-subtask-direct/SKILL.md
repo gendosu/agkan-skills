@@ -90,9 +90,10 @@ Implement according to the task requirements.
 
 Refer to /key-guidelines during implementation to maintain code quality.
 
-### 4. Static Analysis / Lint Check (if applicable)
+### 4. Verify the Change
 
-If the project has a static analysis or lint tool configured, run it before committing:
+Run the tests relevant to the change and the project's configured lint and type
+checks before committing. Examples of lint and type checks:
 
 - TypeScript: `npx tsc --noEmit`
 - ESLint: `npx eslint .`
@@ -100,7 +101,17 @@ If the project has a static analysis or lint tool configured, run it before comm
 - Ruff (Python): `ruff check .`
 - Other: run the appropriate tool for the project language
 
-Fix any errors before proceeding.
+For a task tagged `bug`, show the reproduction failing before the fix and passing
+after it. If a reproduction test is impractical, record why and report the
+closest check you performed and its result. If no tests apply (for example, a
+docs-only change), record the substitute check and its result.
+
+Re-read the current task body and update its verification section, preserving
+the rest. Include commands run, their results, and checks not run with their
+reasons. A check failure is acceptable only after confirming and recording the
+same failure on the base revision with the same check. For any other failure,
+or when a required check cannot be run or is prohibited, record it and stop with
+the task `in_progress`. Mark checks you could not run as "Not run."
 
 ### 5. Commit
 
@@ -129,7 +140,7 @@ If push failed (empty output or non-zero exit code), record the error in the tas
 
 **Recovery: If interrupted during Steps 3–5**
 
-If an error, permission denial, or user interruption occurs during implementation (Step 3), lint check (Step 4), or commit/push (Step 5):
+If an error, permission denial, or user interruption occurs during implementation (Step 3), verification (Step 4), or commit/push (Step 5):
 1. Do NOT update the task status to `done`
 2. Record what happened in the task body
 3. Leave the task as `in_progress` — complete the remaining steps before re-evaluating
@@ -198,7 +209,10 @@ Thoroughness/effort level: <REVIEW_EFFORT>
 )
 ```
 
-If the code reviewer identifies critical issues, fix them and commit the fixes before proceeding.
+If the code reviewer identifies critical issues, fix them, rerun the affected
+checks from Step 4 before committing the fixes, and push. Update the task body's
+verification section with the latest results and apply Step 4's failure and
+"Not run" rules.
 
 ### 8. Update task to done
 
@@ -213,6 +227,7 @@ Only execute this step if implementation succeeded — specifically, if ALL of t
 - At least one `git commit` was executed in this session (verify with `git log --oneline -1`)
 - Actual code/file changes were committed (not just task management operations)
 - `git push` completed without errors
+- Step 4's verification requirements are satisfied and the task body contains the latest evidence
 
 **The following do NOT count as implementation:**
 - `agkan task comment add` (comment additions only)
