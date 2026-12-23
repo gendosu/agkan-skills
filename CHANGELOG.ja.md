@@ -9,6 +9,21 @@ agkan-skills プラグインの主な変更をこのファイルに記録しま�
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-23
+
+### 追加
+
+- **env-guard**: 環境変数の一覧を表示するシェルコマンドを拒否する hook を、Antigravity CLI に加えて Claude Code・Codex CLI・Grok Build Terminal UI でも使えるようにした。Codex CLI と Grok Build では、導入後に hook またはプラグインを信頼する操作が必要 (#111)
+
+### 変更
+
+- **agkan-run**: 未完了の blocker がすべて `review` の Ready タスクも選択し、blocker の PR に積み上げられるようにした (#110)
+
+### 修正
+
+- **agkan-run**: 実装手順を `agkan-subtask` に委譲し、チェックリストの更新、積み上げ先の判定、セルフレビューを済ませてから `review` へ移すよう修正 (#110)
+- **agkan-run / agkan-subtask**: `closed` の blocker を解消済みとして扱い、後続のタスクを選択できるよう修正 (#110)
+
 ## [0.21.3] - 2026-12-21
 
 ### 変更
