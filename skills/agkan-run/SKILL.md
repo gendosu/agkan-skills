@@ -1,13 +1,13 @@
 ---
 name: agkan-run
-description: Use when starting a development session to pick the highest priority Todo task from agkan, implement it, create a pull request, and mark it done.
+description: Use when starting a development session to pick the highest priority Todo task from agkan, implement it, create a pull request, and move it to review.
 ---
 
 # agkan-run
 
 ## Overview
 
-Standard workflow to pick the highest priority ready task from agkan, implement it, create a pull request, and complete it.
+Standard workflow to pick the highest priority ready task from agkan, implement it, create a pull request, and move it to `review`.
 
 This is a loop: after each task completes (including handling any interruptions), re-fetch the task list and continue unless explicitly told to stop.
 
@@ -77,7 +77,8 @@ Evaluate tasks in descending order using the following criteria and select the t
 **Skip tasks with `will-do-later` tag:**
 Tasks with the `will-do-later` tag are intentionally postponed tasks. Skip them **unless** they are in `ready` status — a task promoted to `ready` is executable regardless of the tag.
 
-Also skip any task whose ID was recorded as skipped in Step 5b earlier in this session (its run model cannot be launched from this skill).
+Also skip any task whose ID was recorded as skipped in Step 5b or Step 7 earlier
+in this session.
 
 **Priority (read from the `priority` field in the list JSON response):**
 ```
@@ -90,15 +91,23 @@ bug > security > improvement > test > performance > refactor > docs
 ```
 
 **If there are child tasks or blocker tasks**
-Prioritize the target child tasks or blocker tasks (same importance and tag criteria apply)
+Prioritize child tasks or blocker tasks that are themselves eligible ready tasks
+(same importance and tag criteria apply). Apply Step 4 before selecting any task.
 
 ### 4. Check for blockers
 
 ```bash
-agkan task block list <id> --json
+BLOCKERS=$(agkan task block list <id> --json) &&
+  jq -e 'all(.blockedBy[]; .status | IN("done", "closed", "review"))' <<< "$BLOCKERS"
 ```
 
-If there are incomplete tasks in `blockedBy`, do not select that task. Instead, select a different task or process the blocker task first.
+The candidate passes this check when every blocker is `done`, `closed`, or
+`review`, including when there are no blockers. Otherwise, skip the candidate and consider
+the next eligible ready task. If the check fails to retrieve or parse the blockers,
+report the error and skip the candidate.
+
+When any blocker is in `review`, `agkan-subtask` Step 2 makes the final stacking
+decision.
 
 ### 5. Update task to in_progress
 
@@ -142,19 +151,18 @@ Check whether the current environment can execute `RUN_MODEL_FOR_TASK` using its
 3. Record the task ID as skipped for the rest of this session (see Step 3)
 4. Go to Step 8
 
-### 6. Implement, create PR, complete
+### 6. Delegate implementation and PR preparation
 
-Use the available sub-agent tool with a general-purpose role to implement, following Agent Compatibility above.
-Embed the workflow steps directly in the sub-agent prompt; loading a skill in the parent alone does not provide it to the sub-agent.
+Use the available sub-agent tool with a general-purpose role, following Agent Compatibility.
+Resolve the installed `agkan-subtask` and `key-guidelines` SKILL.md files in the parent.
+Pass each absolute path if readable by the sub-agent. If a file is inaccessible to
+the sub-agent, embed its current instructions in the prompt. When running inline,
+read and follow the same skills in the current agent.
 
-> **Why embed steps instead of referencing a file path?**
-> Sub-agents may start with a fresh context. When installed as a plugin, the skill files may reside at a path unknown to the sub-agent (e.g., under a plugin cache directory), so instructing the sub-agent to read a relative or installation-specific path is unreliable. Embedding the workflow steps directly in the prompt makes the instructions path-independent.
+Substitute `<RUN_MODEL>` and `<RUN_EFFORT>` with the values resolved in Step 5b.
+Substitute each skill placeholder with its resolved absolute path or current instructions.
 
-Before delegating, substitute the placeholders with the values resolved in Step 5b (task-level override, falling back to the Step 0 session defaults):
-- Replace `<RUN_MODEL>` with the value of `$RUN_MODEL_FOR_TASK`
-- Replace `<RUN_EFFORT>` with the value of `$RUN_EFFORT_FOR_TASK`
-
-```
+````
 Delegate(
   role="general-purpose",
   model="<RUN_MODEL>",
@@ -162,7 +170,8 @@ Delegate(
   prompt="""
 Please implement the following task.
 
-Load and follow the key-guidelines skill through the environment’s skill mechanism or its resolved SKILL.md path.
+Load and follow the key-guidelines skill through the environment’s skill mechanism or the following:
+<key-guidelines path or instructions>
 
 ## Task Information
 - ID: <id>
@@ -173,236 +182,12 @@ Load and follow the key-guidelines skill through the environment’s skill mecha
 - Branch: <existing-branch-name or "none">
 - PR: <existing-PR-URL or "none">
 
-If Branch or PR values above are set (not "none"), use them to resume work on the
-existing branch and PR rather than creating new ones (as described in Step 2 below).
-
-## Steps
-
-Follow these steps to implement the task:
-
-### 1. Update Task to In Progress
-
-```bash
-agkan task update <id> status in_progress
-```
-
-### 2. Check for Existing Branch/PR
-
-The "Existing Branch/PR" values above come from the task record. Use them as follows:
-
-**Case A — Branch is not "none":**
-
-Check out the existing branch:
-
-```bash
-git fetch origin
-git checkout <existing-branch-name>
-```
-
-Then check for conflicts with the default branch:
-
-```bash
-DEFAULT_BRANCH=$(git symbolic-ref refs/remotes/origin/HEAD 2>/dev/null | sed 's@^refs/remotes/origin/@@')
-git merge-base --is-ancestor origin/$DEFAULT_BRANCH HEAD
-```
-
-If this check fails (exit code non-zero), the branch has diverged and there may be
-conflicts. Surface a clear error and stop:
-
-```
-ERROR: Branch '<existing-branch-name>' has conflicts with '$DEFAULT_BRANCH'.
-Please resolve the conflicts manually before resuming this task.
-```
-
-If no conflicts are detected, continue from Step 4 (skip Step 3, as the branch is
-already recorded in the task).
-
-**Case B — Branch is "none" (null in the task record):**
-
-Generate a branch name from the task ID and title. Use the following naming convention:
-
-- If the task has a `bug` or `security` tag → prefix `fix/`
-- Otherwise → prefix `feat/`
-- Format: `<prefix>/<id>-<title-slug>` (e.g., `feat/42-add-login-page`)
-
-```bash
-DEFAULT_BRANCH=$(git symbolic-ref refs/remotes/origin/HEAD 2>/dev/null | sed 's@^refs/remotes/origin/@@')
-git fetch origin
-git checkout -b <branch-name> origin/$DEFAULT_BRANCH
-```
-
-Then continue to Step 3.
-
-### 3. Write Branch Name to Task
-
-```bash
-agkan task update <id> --branch <branch-name>
-```
-
-This stores the branch as a first-class column on the task record so subsequent skill
-executions can resume work on the correct branch.
-
-### 4. Implementation
-
-Implement according to the task content.
-
-Refer to /key-guidelines during implementation to maintain code quality.
-
-### 5. Commit and Push
-
-Stage files by specifying them explicitly. Do not use `git add -A` as it risks
-including unintended files such as `.env` or credentials.
-
-```bash
-git add <file1> <file2> ...
-git commit -m "<commit message>"
-git push -u origin <branch-name>
-```
-
-> **Note**: Do not use `git add -A` or `git add .`. Files containing `.env`,
-> `credentials.*`, or secrets may be committed unintentionally.
-
-**After push, verify it succeeded before proceeding to Step 6:**
-
-```bash
-git ls-remote --heads origin <branch-name>
-```
-
-If push failed (empty output or non-zero exit code), record the error in the task
-body and do NOT proceed to PR creation. Leave the task as `in_progress`.
-
-**Recovery: If interrupted during Steps 4–7**
-
-If an error, permission denial, or user interruption occurs during implementation
-(Step 4), commit/push (Step 5), or PR creation (Step 6):
-1. Do NOT update the task status to `review`
-2. Record what happened in the task body
-3. Leave the task as `in_progress` — complete the remaining steps before re-evaluating
-
-### 6. Create PR
-
-> PR creation after a successful push is required and must not be skipped. This
-> step must complete before advancing to Steps 7 and 8. Skip PR creation only when
-> an existing `PR:` label was found (Case A below) — do not skip it for any other
-> reason, including approaching context limits.
-
-Do not include agkan task IDs in GitHub PR or issue titles, bodies, or comments, even when copying text from a task or commit. This applies to all formats, including prefixed IDs, bare numbers, and task URLs containing IDs.
-
-If a `PR:` label was found in the task body (Step 2, Case A), skip PR creation —
-the existing PR will be updated automatically when commits are pushed to the branch.
-
-Otherwise, create a new PR. Always create the initial PR as a **draft**, regardless of whether implementation is complete:
-
-```bash
-gh pr create --draft --title "<title>" --body "<body>"
-```
-
-A draft PR stays a draft while the task remains `in_progress`. It is marked ready for review in Step 8 when the task advances to `review`.
-
-### 7. Add PR Information to Task
-
-If a `PR:` label was already present in the task body (Step 2, Case A), skip this step.
-
-Otherwise, record the newly created PR URL:
-
-```bash
-# First, retrieve the existing body
-agkan task get <id> --json
-# Then update by concatenating existing body with PR URL
-agkan task update <id> body "<existing body>\n\nPR: <PR URL>"
-# Also store as metadata so the board detail panel can display it
-agkan task meta set <id> pr <PR URL>
-```
-
-### 8. Update Task to Review
-
-Only execute this step if implementation succeeded — specifically, if ALL of the following conditions are met:
-
-**Implementation succeeded** means ALL of the following:
-- At least one `git commit` was executed in this session (verify with `git log --oneline -1`)
-- Actual code/file changes were committed (not just task management operations)
-- `git push` completed without errors
-- PR was created or already exists
-
-> **Scope note**: The interruption guard below applies **only to this status
-> transition decision** — not to Steps 4–7. If a confirmation or interruption
-> occurred during implementation and has since been resolved, complete Steps 5–6
-> before evaluating the guard below.
-
-**The following do NOT count as implementation:**
-- `agkan task comment add` (comment additions only)
-- `agkan task update --body` / `--file` (body/metadata updates only)
-- Discussion or planning without code commits
-
-**Before updating to review, verify a commit was made:**
-
-```bash
-git log --oneline -1
-```
-
-If no commits were made in this session, do NOT update the status to review. Leave the task as `in_progress`.
-
-**If a critical error occurred** (e.g., git push failed, PR creation failed, permission
-denied), do NOT update the status to review. Leave the task as `in_progress` and record
-the error details in the task body:
-
-```bash
-# On error: record what went wrong in the task body (optional but recommended)
-agkan task get <id> --json
-agkan task update <id> body "<existing body>\n\nError: <error description>"
-# Do NOT run: agkan task update <id> status review
-```
-
-**If an unresolved interruption remains at this point** (e.g., push or PR creation in Steps 5–6 could not complete, a tool use is still blocked, or the skill is still awaiting user clarification), do NOT update the status to `review`. Leave the task as `in_progress`:
-
-```bash
-# When an unresolved interruption prevents completion: do NOT advance to review
-# Resolve the interruption, complete Steps 5–6, then re-evaluate
-# Do NOT run: agkan task update <id> status review
-```
-
-`review` status means implementation is **fully complete** — a PR has been successfully created and is awaiting human review. It does **not** mean "paused waiting for user input".
-
-Whenever the task is left as `in_progress` for any of the reasons above, leave the PR as a draft — do not run `gh pr ready`.
-
-**If only task management operations were performed** (comments, body updates, no commits), do NOT update the status to review. Leave the task as `in_progress`.
-
-**If implementation succeeded** (commits were made and pushed, PR created, no unresolved interruptions), first convert a draft PR back to a normal PR, then update to review.
-
-`review` means the PR is awaiting human review, so it must not remain a draft. If the PR is a draft (opened as a draft in Step 6, or in an earlier session via Case A), mark it ready for review. `<PR URL>` is the URL from Step 6 or from the existing `PR:` label:
-
-```bash
-if [ "$(gh pr view <PR URL> --json isDraft -q .isDraft)" = "true" ]; then
-  gh pr ready <PR URL>
-fi
-```
-
-Then update the status:
-
-```bash
-agkan task update <id> status review
-```
-
-Confirm the update succeeded:
-
-```bash
-agkan task get <id> --json
-```
-
-Verify that the status is `review`. If it is still `in_progress`, retry the update
-command.
-
-### 9. End of task
-
-Once the task is at `review`, report the result (task ID, PR URL, status `review`) and END.
-Do NOT wait for the PR to be merged. Do NOT move the task to `done`. Do NOT ask whether
-to wait or whether to mark it done. The `review` → `done` (or `close`) transition is
-handled by the `agkan-review` skill in a separate session after the PR is merged/closed.
-
-## Important Notes
-
-- This skill ends at `review`. Never mark the task `done` here and never wait for the merge; `agkan-review` moves the task to `done` after the PR is merged.
-- The condition for moving a task to `review` (commit made, no critical error, no unresolved interruption) is defined in full in Step 8 above — see that step for the exact rule; it is not repeated here
+## Procedure
+Load and follow the agkan-subtask skill through the environment’s skill mechanism or the following:
+<agkan-subtask path or instructions>
+
+If implementation is blocked or fails, follow agkan-subtask's recovery rules,
+record the reason in the task body, and leave the task as `in_progress`.
 
 ## Effort
 Thoroughness level for this session: <RUN_EFFORT>
@@ -413,33 +198,21 @@ Thoroughness level for this session: <RUN_EFFORT>
 - max: Reserve for the highest-stakes or most complex tasks
 """
 )
-```
+````
 
-### 7. Verify task status after sub-agent completes
+### 7. Verify task status after implementation
 
-After the sub-agent completes, check whether the task has been moved out of `in_progress`:
+Read the task status after the sub-agent or inline procedure finishes:
 
 ```bash
 agkan task get <id> --json
 ```
 
-If the status is still `in_progress`, determine whether the sub-agent encountered a critical error (git push failure, PR creation failure, permission error). Check the task body for any recorded error messages.
-
-- **If a critical error occurred**: Do NOT update to `review`. Leave the task as `in_progress` so the issue can be resolved manually.
-- **If only task management operations were performed** (comment additions, body updates, discussion — no actual commits): Do NOT update to `review`. Leave the task as `in_progress`.
-- **If implementation succeeded** (at least one `git commit` was made and pushed, PR created) but the sub-agent forgot to update the status, verify with `git log --oneline -1` on the task's branch and update manually only if a commit exists:
-
-```bash
-# Verify a commit was actually made before marking review
-git log --oneline -1
-# Only if a commit is confirmed:
-agkan task update <id> status review
-```
-
-**The following do NOT qualify as implementation success:**
-- `agkan task comment add` (comment additions only)
-- `agkan task update --body` / `--file` (body/metadata updates only)
-- Discussion or planning without code commits
+If the task is still `in_progress`, report any recorded error or blocker from the
+task body or the implementation result. Leave the status unchanged and record the
+task ID as skipped for this session (Step 3), including when Step 2 of
+`agkan-subtask` found a stacking exception. The `agkan-subtask` procedure owns the
+transition to `review`. Continue to Step 8.
 
 ### 8. Handle interruptions, then ALWAYS re-fetch and continue
 
@@ -464,7 +237,8 @@ Re-fetch the task list to pick up any newly added ready tasks:
 agkan task list --status ready --json
 ```
 
-If there are no termination instructions from the user and ready tasks exist (including newly added ones), select the next task and repeat from step 3 of the workflow.
+If there are no termination instructions from the user and ready tasks exist
+(including newly added ones), return to Step 3 to select the next eligible task.
 
 If no eligible ready tasks remain (including when all remaining tasks were skipped), report any skipped tasks and end the session.
 
@@ -484,15 +258,15 @@ ending the session.
 ## Priority Determination Flow
 
 ```
-Todo task list
+Ready task list
     ↓
 Sort by priority (Critical → High → Medium → Low)
     ↓
 Multiple tasks with same priority?
    Yes → Sort by tag priority (bug → security → ... → docs)
-   No  → Select top task
+   No  → Keep priority order
     ↓
-Select 1 task and start work
+Apply session skips and the blocker check, then start the top eligible ready task
 ```
 
 ---
@@ -507,5 +281,5 @@ See the canonical definition in `agkan/SKILL.md` (Tag Priority section).
 
 - Always select only 1 task (do not start multiple tasks simultaneously)
 - If no tasks exist, end the session
-- Each subtask ends at `review`. Never mark a task `done` here and never wait for the merge; `agkan-review` moves the task to `done` after the PR is merged.
-- See Step 8 (`review` status transition) and Loop Structure (handling interruptions) above for the exact rules — not repeated here
+- A successful subtask ends at `review`. Never mark a task `done` here and never wait for the merge; `agkan-review` moves the task to `done` after the PR is merged.
+- See Step 7 for status verification and Step 8 for handling interruptions.

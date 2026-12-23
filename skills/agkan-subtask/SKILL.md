@@ -49,7 +49,8 @@ agkan task update <id> status in_progress
 
 ### 2. Check for Existing Branch/PR
 
-Read the branch from the task's first-class `branch` column:
+Use any Branch and PR values passed by `agkan-run` as context for resuming work.
+Read the current branch from the task's first-class `branch` column:
 
 ```bash
 TASK_JSON=$(agkan task get <id> --json)
@@ -90,7 +91,9 @@ Then resolve `EFFECTIVE_BASE` (snippet above) and check for conflicts with it:
 git merge-base --is-ancestor origin/$EFFECTIVE_BASE HEAD
 ```
 
-If this check fails (exit code non-zero), the branch has diverged and there may be conflicts. Surface a clear error and stop:
+If this check fails (exit code non-zero), the branch has diverged and there may be
+conflicts. Record the error in the task body, report it, and stop with the task
+still `in_progress`:
 
 ```
 ERROR: Branch '<existing-branch-name>' has conflicts with '$EFFECTIVE_BASE'.
@@ -103,11 +106,11 @@ If no conflicts are detected, continue from Step 4 (skip Step 3, as the branch i
 
 First decide the branch to start from (the *stack base*).
 
-1. Collect the unresolved blockers — blockers whose status is not `done`:
+1. Collect the unresolved blockers — blockers whose status is neither `done` nor `closed`:
 
 ```bash
 DEFAULT_BRANCH=$(git symbolic-ref refs/remotes/origin/HEAD 2>/dev/null | sed 's@^refs/remotes/origin/@@')
-agkan task block list <id> --json | jq -r '.blockedBy[] | select(.status != "done") | "\(.id) \(.status)"'
+agkan task block list <id> --json | jq -r '.blockedBy[] | select(.status | IN("done", "closed") | not) | "\(.id) \(.status)"'
 ```
 
 2. If there are no unresolved blockers, the stack base is `$DEFAULT_BRANCH`. Go to "Create the branch".
@@ -152,7 +155,8 @@ This stores the branch as a first-class column on the task record so subsequent 
 
 Implement according to the task content.
 
-Refer to /key-guidelines during implementation to maintain code quality.
+Load and follow the `key-guidelines` skill via the environment's skill mechanism,
+its resolved path, or the supplied instructions.
 
 ### 5. Commit and Push
 
@@ -174,9 +178,9 @@ git ls-remote --heads origin <branch-name>
 
 If push failed (empty output or non-zero exit code), record the error in the task body and do NOT proceed to PR creation. Leave the task as `in_progress`.
 
-**Recovery: If interrupted during Steps 4–7**
+**Recovery: If interrupted during Steps 4–9**
 
-If an error, permission denial, or user interruption occurs during implementation (Step 4), commit/push (Step 5), or PR creation (Step 6):
+If an error, permission denial, or user interruption prevents completing any of Steps 4–9:
 1. Do NOT update the task status to `review`
 2. Record what happened in the task body
 3. Leave the task as `in_progress` — complete the remaining steps before re-evaluating
@@ -184,13 +188,13 @@ If an error, permission denial, or user interruption occurs during implementatio
 ### 6. Create PR
 
 > PR creation after a successful push is required and must not be skipped. This
-> step must complete before advancing to Steps 7 and 9. Skip PR creation only when
-> an existing `PR:` label was found (Case A below) — do not skip it for any other
+> step must complete before advancing to Steps 7–10. Skip PR creation only when
+> an existing `PR:` label was found (Step 2) — do not skip it for any other
 > reason, including approaching context limits.
 
 Do not include agkan task IDs in GitHub PR or issue titles, bodies, or comments, even when copying text from a task or commit. This applies to all formats, including prefixed IDs, bare numbers, and task URLs containing IDs.
 
-If a `PR:` label was found in the task body (Step 2, Case A), skip PR creation — the existing PR will be updated automatically when commits are pushed to the branch.
+If a `PR:` label was found in the task body (Step 2), skip PR creation — the existing PR will be updated automatically when commits are pushed to the branch.
 
 Otherwise, create a new PR. Always create the initial PR as a **draft**, regardless of whether implementation is complete:
 
@@ -206,7 +210,7 @@ A draft PR stays a draft while the task remains `in_progress`. It is marked read
 
 ### 7. Add PR Information to Task
 
-If a `PR:` label was already present in the task body (Step 2, Case A), skip this step.
+If a `PR:` label was already present in the task body (Step 2), skip this step.
 
 Otherwise, record the newly created PR URL:
 
@@ -254,7 +258,9 @@ agkan task update <id> --file /tmp/agkan_checkbox_$$.md
 
 Resolve `EFFECTIVE_BASE` (snippet in Step 2) and use it as the diff base, so the blocker's changes are not reviewed again while its PR is open.
 
-Before updating the task status, perform a self-review of the implementation using a general-purpose sub-agent. Substitute `<REVIEW_MODEL>` and `<REVIEW_EFFORT>` with the values fetched in Step 0:
+Before updating the task status, review the implementation. When using a
+general-purpose sub-agent, substitute `<REVIEW_MODEL>` and `<REVIEW_EFFORT>`
+with the values fetched in Step 0:
 
 ```
 Delegate(
@@ -292,15 +298,16 @@ If the code reviewer identifies critical issues, fix them, commit and push the f
 Only execute this step if implementation succeeded — specifically, if ALL of the following conditions are met:
 
 **Implementation succeeded** means ALL of the following:
-- At least one `git commit` was executed in this session
+- At least one `git commit` was executed in this session (verify it on the task branch with `git log --oneline`)
 - Actual code/file changes were committed (not just task management operations)
 - `git push` completed without errors
 - PR was created or already exists
+- Checklist items were updated when applicable (Step 8), and the implementation was reviewed (Step 9)
 
 > **Scope note**: The interruption guard below applies **only to this status
-> transition decision** — not to Steps 4–8. If a confirmation or interruption
-> occurred during implementation and has since been resolved, complete Steps 5–7
-> before evaluating the guard below.
+> transition decision** — not to Steps 4–9. If a confirmation or interruption
+> occurred during implementation and has since been resolved, complete the
+> remaining implementation steps before evaluating the guard below.
 
 **The following do NOT count as implementation:**
 - `agkan task comment add` (comment additions only)
@@ -316,11 +323,11 @@ agkan task update <id> body "<existing body>\n\nError: <error description>"
 # Do NOT run: agkan task update <id> status review
 ```
 
-**If an unresolved interruption remains at this point** (e.g., push or PR creation in Steps 5–7 could not complete, a tool use is still blocked, or the skill is still awaiting user clarification), do NOT update the status to `review`. Leave the task as `in_progress`:
+**If an unresolved interruption remains at this point** (e.g., push, PR creation, or review could not complete, a tool use is still blocked, or the skill is still awaiting user clarification), do NOT update the status to `review`. Leave the task as `in_progress`:
 
 ```bash
 # When an unresolved interruption prevents completion: do NOT advance to review
-# Resolve the interruption, complete Steps 5–7, then re-evaluate
+# Resolve the interruption, complete the remaining steps, then re-evaluate
 # Do NOT run: agkan task update <id> status review
 ```
 
@@ -330,7 +337,7 @@ Whenever the task is left as `in_progress` for any of the reasons above, leave t
 
 **If implementation succeeded**, first convert a draft PR back to a normal PR, then update to review.
 
-`review` means the PR is awaiting human review, so it must not remain a draft. If the PR is a draft (opened as a draft in Step 6, or in an earlier session via Case A), mark it ready for review. `<PR URL>` is the URL from Step 6 or from the existing `PR:` label:
+`review` means the PR is awaiting human review, so it must not remain a draft. If the PR is a draft (opened as a draft in Step 6, or in an earlier session), mark it ready for review. `<PR URL>` is the URL from Step 6 or from the existing `PR:` label:
 
 ```bash
 if [ "$(gh pr view <PR URL> --json isDraft -q .isDraft)" = "true" ]; then

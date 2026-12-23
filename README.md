@@ -58,12 +58,12 @@ Review backlog tasks to assess decomposition, implementation readiness, and prio
    - Confirm the content is clear (investigate code if needed)
    - Ask the user about unresolved requirements, then resume the same task with their answer; the parent handles questions from sub-agents
    - Assess if decomposition is needed (1 task = 1 PR = 1 feature)
-   - Move to "ready" status if implementation is clear and blockers are resolved
+   - Move to "ready" status if implementation is clear once any blockers are resolved
    - Tag with "いつかやる" if deferrable; an unanswered question alone is not a reason to defer
 
 ### 3. agkan-run
 
-Pick the highest priority "ready" task, implement it, create a pull request, and mark it as done.
+Pick the highest-priority eligible "ready" task, implement it, create a pull request, and move it to "review".
 
 **Use Cases:**
 - Selecting the next highest-priority task from the ready queue
@@ -78,9 +78,9 @@ Pick the highest priority "ready" task, implement it, create a pull request, and
 **Typical Flow:**
 1. Fetch all ready tasks
 2. Evaluate priority using importance and tag hierarchy
-3. Select the highest-priority task
-4. Delegate implementation to a sub-agent
-5. Mark the task as complete or move to next task
+3. Select the highest-priority task with no unfinished blockers or with all unfinished blockers in "review"
+4. Delegate implementation to a sub-agent following agkan-subtask
+5. Check the resulting status and continue with the next eligible task
 
 ### 4. agkan-subtask
 
@@ -99,10 +99,11 @@ Implement a selected task in isolation, handle in_progress status updates, branc
 
 **Typical Flow:**
 1. Update task status to "in_progress"
-2. Create a feature branch
+2. Resume the existing branch or create one. For a new branch, check whether it can be stacked on the blockers' open PRs.
 3. Implement the task
-4. Create and submit a pull request
-5. Update task status to "review"
+4. Create or update the pull request
+5. Update completed checklist items and review the implementation
+6. Update task status to "review"
 
 ### 5. agkan-run-direct
 
@@ -178,7 +179,7 @@ Review a single backlog task to assess decomposition, implementation readiness, 
 **Typical Flow:**
 1. Review task content and supplement with investigation results; return unresolved user decisions to the parent to ask and resume with the answer
 2. Decide if task decomposition is needed (1 task = 1 PR = 1 feature)
-3. Move to "ready" status if implementation is clear and blockers are resolved
+3. Move to "ready" status if implementation is clear once any blockers are resolved
 4. Tag with "will-do-later" if deferrable; do not apply it merely while awaiting an answer, and remove it when moving to "ready"
 
 ### 9. release
