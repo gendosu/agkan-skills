@@ -1,13 +1,13 @@
 ---
 name: agkan-run-direct
-description: Use when starting a development session to pick the highest priority Todo task from agkan, implement it directly without PR/branch, and mark it done.
+description: Use when starting a development session to pick the highest priority Todo task from agkan, implement it directly without a PR, and mark it done.
 ---
 
 # agkan-run-direct
 
 ## Overview
 
-A workflow to select the highest priority ready task from agkan, implement it directly without creating a branch or PR, and mark it as done.
+A workflow to select the highest priority ready task from agkan, implement it directly on its task branch without a PR, and mark it as done.
 
 ---
 
@@ -44,10 +44,10 @@ These values are passed to the sub-agent in Step 6.
 
 ### 1. Update Branch
 
-This skill is designed to commit directly to the current branch (default branch or topic branch).
-Therefore, only execute `git pull -p` (unlike `agkan-run`, there is no need to create a new branch from the default branch).
+Update the starting branch before task selection. Step 6 delegates task branch
+selection to agkan-subtask-direct.
 
-- When running on a topic branch: implement directly on the current branch
+- When running on a topic branch: update the current branch
 - When starting from the default branch: get the default branch name dynamically and execute checkout + pull beforehand if necessary
 
 ```bash
@@ -205,5 +205,5 @@ See the canonical definition in `agkan/SKILL.md` (Tag Priority section).
 
 - Always select only one task (do not work on multiple tasks simultaneously)
 - If no tasks exist, end the session
-- Do not create branches or PRs (commit directly to the current branch)
+- Do not create PRs. Follow agkan-subtask-direct for task branches.
 - Verification and the task status update to `done` follow the agkan-subtask-direct procedure, including its completion and error checks. The sub-agent performs these steps when delegated; if delegation is unavailable or disallowed, the current agent performs the same steps directly.

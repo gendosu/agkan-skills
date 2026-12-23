@@ -64,11 +64,20 @@ DEFAULT_BRANCH=$(git symbolic-ref refs/remotes/origin/HEAD 2>/dev/null | sed 's@
 STACK_BASE=$(agkan task meta get <id> stack_base --json 2>/dev/null | jq -r '.data.value // empty')
 # The stack base applies only while its PR is open; after it merges, GitHub retargets to the default branch.
 EFFECTIVE_BASE=$DEFAULT_BRANCH
-if [ -n "$STACK_BASE" ] && git ls-remote --exit-code --heads origin "$STACK_BASE" >/dev/null \
-  && [ "$(gh pr view "$STACK_BASE" --json state -q .state 2>/dev/null)" = "OPEN" ]; then
-  EFFECTIVE_BASE=$STACK_BASE
+if [ -n "$STACK_BASE" ]; then
+  STACK_REF=$(git ls-remote --heads origin "refs/heads/$STACK_BASE") &&
+    if [ -n "$STACK_REF" ]; then
+      STACK_STATE=$(gh pr view "$STACK_BASE" --json state -q .state) &&
+        case "$STACK_STATE" in
+          OPEN) EFFECTIVE_BASE=$STACK_BASE ;;
+          MERGED|CLOSED) ;;
+          *) false ;;
+        esac
+    fi
 fi
 ```
+
+If the query fails, record the error and stop with the task `in_progress`.
 
 Also parse the task body for a `PR:` label:
 
@@ -81,9 +90,14 @@ PR: <URL>
 Check out the existing branch:
 
 ```bash
-git fetch origin
-git checkout "$BRANCH"
+git fetch --prune origin
 ```
+
+Use `git checkout "$BRANCH"` if it exists locally, or
+`git checkout --track "origin/$BRANCH"` for a remote-only branch. If the branch
+also exists on origin, fast-forward with `git merge --ff-only "origin/$BRANCH"`.
+If fetch, checkout, or synchronization fails, record the error and stop with
+the task `in_progress`.
 
 Then resolve `EFFECTIVE_BASE` (snippet above) and check for conflicts with it:
 
@@ -113,7 +127,7 @@ DEFAULT_BRANCH=$(git symbolic-ref refs/remotes/origin/HEAD 2>/dev/null | sed 's@
 agkan task block list <id> --json | jq -r '.blockedBy[] | select(.status | IN("done", "closed") | not) | "\(.id) \(.status)"'
 ```
 
-2. If there are no unresolved blockers, the stack base is `$DEFAULT_BRANCH`. Go to "Create the branch".
+2. If there are no unresolved blockers, the stack base is `$DEFAULT_BRANCH`. Go to "Find or create the branch".
 
 3. The repository must delete head branches on merge (`gh repo view --json deleteBranchOnMerge -q .deleteBranchOnMerge` returns `true`). Without it, GitHub does not retarget a stacked PR to the default branch when the blocker's PR merges. Every unresolved blocker must also satisfy all of the following:
    - its status is `review`
@@ -130,15 +144,41 @@ agkan task block list <id> --json | jq -r '.blockedBy[] | select(.status | IN("d
 agkan task meta set <id> stack_base <stack-base>
 ```
 
-**Create the branch.** Generate a branch name from the task ID and title:
+If the metadata write fails, record the error and stop with the task `in_progress`.
+
+**Find or create the branch.** After resolving the blockers and recording
+`stack_base` when applicable, look for both prefixes by exact task ID. This
+allows recovery even if the task title changed before the branch was recorded:
+
+```bash
+TASK_ID=<id>
+LOCAL_REFS=$(git for-each-ref --format='%(refname:strip=2)' \
+  "refs/heads/feat/$TASK_ID-*" "refs/heads/fix/$TASK_ID-*") &&
+REMOTE_REFS=$(git ls-remote --heads origin \
+  "refs/heads/feat/$TASK_ID-*" "refs/heads/fix/$TASK_ID-*") &&
+BRANCH_CANDIDATES=$(printf '%s\n' "$LOCAL_REFS" "$REMOTE_REFS" |
+  sed -e 's/^[[:xdigit:]]*[[:space:]]refs\/heads\///' -e '/^$/d' | sort -u) ||
+  { printf '%s\n' 'Branch lookup failed.' >&2; exit 1; }
+```
+
+- If lookup fails, record the error and stop with the task `in_progress`.
+- If more than one distinct name matches, record the candidates and stop with
+  the task `in_progress`.
+- If one name matches, use it as `BRANCH` and run the PR lookup from Step 6 with
+  `--state all`. If a same-repository PR is `MERGED` or `CLOSED`, record its
+  URL and state and stop with the task `in_progress`. If lookup succeeds with
+  no such PR, record the name via Step 3 and resume from Case A. If the remote
+  branch was found but is outside the configured fetch refspec, fetch
+  `refs/heads/$BRANCH:refs/remotes/origin/$BRANCH` explicitly before resuming.
+
+If no branch matches, generate a branch name from the task ID and title:
 
 - If the task has a `bug` or `security` tag → prefix `fix/`
 - Otherwise → prefix `feat/`
 - Format: `<prefix>/<id>-<title-slug>` (e.g., `feat/42-add-login-page`)
 
 ```bash
-git fetch origin
-git checkout -b <branch-name> origin/<stack-base>
+git fetch origin && git checkout -b <branch-name> origin/<stack-base>
 ```
 
 Then continue to Step 3.
@@ -150,6 +190,7 @@ agkan task update <id> --branch <branch-name>
 ```
 
 This stores the branch as a first-class column on the task record so subsequent skill executions can resume work on the correct branch.
+If the branch write fails, record the error and stop with the task `in_progress`.
 
 ### 4. Implementation
 
@@ -177,6 +218,11 @@ as described in Step 6.
 
 ### 5. Commit and Push
 
+On resume, if the implementation is already committed, verify the task diff
+against the effective base and rerun Step 4 on the current code. Reuse those
+commits and verify the push below. Continue only if the diff contains task
+changes and the working tree has no pending task changes.
+
 Stage files by specifying them explicitly. Do not use `git add -A` as it risks including unintended files such as `.env` or credentials.
 
 ```bash
@@ -190,10 +236,12 @@ git push -u origin <branch-name>
 **After push, verify it succeeded before proceeding to Step 6:**
 
 ```bash
-git ls-remote --heads origin <branch-name>
+git ls-remote --heads origin "refs/heads/<branch-name>"
 ```
 
-If push failed (empty output or non-zero exit code), record the error in the task body and do NOT proceed to PR creation. Leave the task as `in_progress`.
+If the push fails, or the lookup fails or does not show HEAD at the remote
+branch, record the error in the task body and do NOT proceed to PR creation.
+Leave the task as `in_progress`.
 
 **Recovery: If interrupted during Steps 4–9**
 
@@ -204,10 +252,7 @@ If an error, permission denial, or user interruption prevents completing any of 
 
 ### 6. Create PR
 
-> PR creation after a successful push is required and must not be skipped. This
-> step must complete before advancing to Steps 7–10. Skip PR creation only when
-> an existing `PR:` label was found (Step 2) — do not skip it for any other
-> reason, including approaching context limits.
+> An open PR is required after a verified push, before advancing to Steps 7–10.
 
 Do not include agkan task IDs in GitHub PR or issue titles, bodies, or comments, even when copying text from a task or commit. This applies to all formats, including prefixed IDs, bare numbers, and task URLs containing IDs.
 
@@ -215,19 +260,42 @@ Include a verification section in the PR body with commands run, results, and
 checks not run with their reasons. Use the repository PR template's verification
 section if available.
 
-If a `PR:` label was found in the task body (Step 2), reuse the PR. Fetch its
-current body with `gh pr view <PR URL> --json body -q .body`, replace only its
+If a `PR:` label was found in the task body (Step 2), verify the PR is open
+and has this task's head branch in the same repository
+(`gh pr view <PR URL> --json state,headRefName,isCrossRepository`), then reuse
+it. Stop with the task `in_progress` if it does not match. When there is no label,
+run the lookup below before creating a PR. Reuse the single matching open PR
+and pass its URL to Step 7. Stop with the task `in_progress` and record the
+reason if any query fails or multiple matching open PRs are found.
+
+**PR lookup.** Run in the repository that would receive the PR. The initial
+query filters by head branch. The JSON filter excludes forks and requires an
+exact branch name:
+
+```bash
+PRS=$(gh pr list --head "$BRANCH" --state open --limit 1000 \
+  --json headRefName,isCrossRepository,state,url) &&
+MATCHING_PRS=$(printf '%s\n' "$PRS" | jq -e --arg branch "$BRANCH" '
+  if type != "array" or length >= 1000 then error("PR lookup incomplete")
+  else map(select(.headRefName == $branch and .isCrossRepository == false))
+  end') ||
+  { printf '%s\n' 'PR lookup failed.' >&2; exit 1; }
+```
+
+When reusing a PR, fetch its current body with
+`gh pr view <PR URL> --json body -q .body`, replace only its
 verification section (add it if absent), and submit the preserved body with
 `gh pr edit <PR URL> --body-file <updated-file>`. Use the same procedure when
 verification results change after review. If fetching the body fails, stop
 without editing it.
 
-Otherwise, create a new PR. Always create the initial PR as a **draft**, regardless of whether implementation is complete:
+If the successful lookup found no matching open PR and there was no label,
+create a new PR as a **draft**:
 
 Resolve `EFFECTIVE_BASE` (snippet in Step 2) right before creating the PR — the blocker's PR may have merged during implementation, and its branch may already be deleted:
 
 ```bash
-gh pr create --draft --base "$EFFECTIVE_BASE" --title "<title>" --body "<body>"
+gh pr create --draft --head "$BRANCH" --base "$EFFECTIVE_BASE" --title "<title>" --body-file <body-file>
 ```
 
 When `EFFECTIVE_BASE` is the stack base, the PR is stacked on the blocker's PR. GitHub retargets it to the default branch when the blocker's PR merges. Do not register it as a GitHub native stack (`gh stack`): PRs in a native stack cannot be merged with `gh pr merge`, and the stack pins the bottom PR's base.
@@ -236,18 +304,16 @@ A draft PR stays a draft while the task remains `in_progress`. It is marked read
 
 ### 7. Add PR Information to Task
 
-If a `PR:` label was already present in the task body (Step 2), skip this step.
+Retrieve the current task body with `agkan task get <id> --json`. If no
+`PR:` line exists, append one standalone `PR: <PR URL>` line using the URL
+from Step 6, preserving the rest of the body (write via a temporary file and
+`agkan task update <id> --file <file>`). If the same label is already present
+once, skip the body write. If the body read fails or different or multiple
+labels exist, record the problem and stop with the task `in_progress`.
 
-Otherwise, record the newly created PR URL:
-
-```bash
-# First, retrieve the existing body
-agkan task get <id> --json
-# Then update by concatenating existing body with PR URL
-agkan task update <id> body "<existing body>\n\nPR: <PR URL>"
-# Also store as metadata so the board detail panel can display it
-agkan task meta set <id> pr <PR URL>
-```
+In both successful cases, run `agkan task meta set <id> pr <PR URL>` so a retry
+also repairs missing metadata after a successful body write. On either write
+failure, stop with the task `in_progress`.
 
 ### 8. Update Checkboxes
 
@@ -326,8 +392,8 @@ Fix all critical findings. Fix major findings or record the reason for leaving
 each one in the PR body, preserving the rest. Minor fixes are optional.
 
 Before fixing findings, record the reviewed HEAD SHA. Rerun the affected checks
-from Step 4 before committing fixes, push the fixes, and update the PR's
-verification section (Step 6). Re-review only the fix diff
+from Step 4 before committing fixes, push and verify as in Step 5, and update
+the PR's verification section (Step 6). Re-review only the fix diff
 (`git diff <previously-reviewed-sha> HEAD`). After at most two re-review rounds,
 if a critical finding remains, record it in the task body and stop with the task
 `in_progress`.
@@ -337,10 +403,10 @@ if a critical finding remains, record it in the task body and stop with the task
 Only execute this step if implementation succeeded — specifically, if ALL of the following conditions are met:
 
 **Implementation succeeded** means ALL of the following:
-- At least one `git commit` was executed in this session (verify it on the task branch with `git log --oneline`)
+- At least one task commit is present on the task branch, from this or an earlier session (verify against the PR base)
 - Actual code/file changes were committed (not just task management operations)
-- `git push` completed without errors
-- PR was created or already exists
+- The remote task branch was verified at the reviewed HEAD (Step 5, and again after review fixes)
+- The open PR URL is recorded in the task body and metadata (Steps 6–7)
 - Step 4's verification requirements are satisfied and the PR contains the latest evidence (Step 6)
 - Checklist items were updated when applicable (Step 8)
 - The full, non-empty PR diff was reviewed, any fixes were re-reviewed, and all critical and major findings were handled as required in Step 9
@@ -381,12 +447,16 @@ Whenever the task is left as `in_progress` for any of the reasons above, leave t
 `review` means the PR is awaiting human review, so it must not remain a draft. If the PR is a draft (opened as a draft in Step 6, or in an earlier session), mark it ready for review. `<PR URL>` is the URL from Step 6 or from the existing `PR:` label:
 
 ```bash
-if [ "$(gh pr view <PR URL> --json isDraft -q .isDraft)" = "true" ]; then
-  gh pr ready <PR URL>
-fi
+PR_STATE=$(gh pr view <PR URL> --json state,isDraft) &&
+  case "$(printf '%s\n' "$PR_STATE" | jq -r 'select(.state == "OPEN") | .isDraft')" in
+    true) gh pr ready <PR URL> ;;
+    false) ;;
+    *) false ;;
+  esac
 ```
 
-Then update the status:
+If this check or the readiness update fails, record the error and leave the task
+`in_progress`. Otherwise, update the status:
 
 ```bash
 agkan task update <id> status review
