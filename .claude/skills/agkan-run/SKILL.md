@@ -98,11 +98,11 @@ Prioritize child tasks or blocker tasks that are themselves eligible ready tasks
 
 ```bash
 BLOCKERS=$(agkan task block list <id> --json) &&
-  jq -e 'all(.blockedBy[]; .status == "done" or .status == "review")' <<< "$BLOCKERS"
+  jq -e 'all(.blockedBy[]; .status | IN("done", "closed", "review"))' <<< "$BLOCKERS"
 ```
 
-The candidate passes this check when every blocker is `done` or `review`,
-including when there are no blockers. Otherwise, skip the candidate and consider
+The candidate passes this check when every blocker is `done`, `closed`, or
+`review`, including when there are no blockers. Otherwise, skip the candidate and consider
 the next eligible ready task. If the check fails to retrieve or parse the blockers,
 report the error and skip the candidate.
 

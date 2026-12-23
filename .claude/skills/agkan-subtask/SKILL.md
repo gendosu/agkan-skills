@@ -106,11 +106,11 @@ If no conflicts are detected, continue from Step 4 (skip Step 3, as the branch i
 
 First decide the branch to start from (the *stack base*).
 
-1. Collect the unresolved blockers — blockers whose status is not `done`:
+1. Collect the unresolved blockers — blockers whose status is neither `done` nor `closed`:
 
 ```bash
 DEFAULT_BRANCH=$(git symbolic-ref refs/remotes/origin/HEAD 2>/dev/null | sed 's@^refs/remotes/origin/@@')
-agkan task block list <id> --json | jq -r '.blockedBy[] | select(.status != "done") | "\(.id) \(.status)"'
+agkan task block list <id> --json | jq -r '.blockedBy[] | select(.status | IN("done", "closed") | not) | "\(.id) \(.status)"'
 ```
 
 2. If there are no unresolved blockers, the stack base is `$DEFAULT_BRANCH`. Go to "Create the branch".
