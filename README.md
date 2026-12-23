@@ -242,9 +242,14 @@ agy plugin install ./agkan-skills
 
 This registers all skills and the `agkan-env-guard` hook in one step. If you previously copied skills by hand into `~/.agents/skills/agkan*`, delete those copies — otherwise they are registered twice alongside the plugin.
 
-#### Environment guard (`agkan-env-guard`)
+### Environment guard (`agkan-env-guard`)
 
-The plugin ships a `PreToolUse` hook (`hooks/env-guard.mjs`) that denies `run_command` calls which would print the whole environment to the model, such as `env`, `printenv`, `env | grep`, `export -p`, `declare -x`, bare `set`, reads of `/proc/*/environ`, `node -e` scripts that dump `process.env`, and `python -c` scripts that dump `os.environ` — also when hidden inside `$(...)`, backticks, `eval`, or `sh -c`. Per-variable access such as `printenv NAME`, `echo $NAME`, `env FOO=1 cmd`, and `#!/usr/bin/env node` is allowed. When a command is denied, the reason returned to the agent tells it to read individual variables with `printenv NAME` instead. Every other command is answered with `{"decision": "ask"}`, which hands it to agy's normal permission flow (allow rules, cached approvals, and `--dangerously-skip-permissions` still apply); agy 1.1.27 treats an empty `{}` response as a deny, so the hook never returns it. The guard is active in every agy session that has the plugin installed, not only sessions started from the agkan board. Requires `node` on `PATH`.
+The plugin ships a `PreToolUse` hook (`hooks/env-guard.mjs`) that denies shell commands which would print the whole environment to the model, such as `env`, `printenv`, `env | grep`, `export -p`, `declare -x`, bare `set`, reads of `/proc/*/environ`, `node -e` scripts that dump `process.env`, and `python -c` scripts that dump `os.environ` — also when hidden inside `$(...)`, backticks, `eval`, or `sh -c`. Per-variable access such as `printenv NAME`, `echo $NAME`, `env FOO=1 cmd`, and `#!/usr/bin/env node` follows the usual permission flow. When a command is denied, the reason returned to the agent tells it to read individual variables with `printenv NAME` instead. Requires `node` on `PATH`.
+
+- **agy (Antigravity CLI)** reads the root `hooks.json` for the installed plugin. The hook returns `{"decision":"ask"}` for ordinary commands to preserve agy’s permission flow.
+- **Claude Code** reads `hooks/hooks.json` when the plugin is enabled.
+- **Codex CLI** reads `hooks/hooks.json` from the enabled plugin. Install it through a local or configured marketplace, then review and trust the bundled hook in `/hooks`. [Codex marketplace setup](https://developers.openai.com/plugins/build/plugins#add-a-marketplace-from-the-cli)
+- **Grok Build (Terminal UI)** reads `hooks/hooks.json` from the enabled plugin. Run `grok plugin install ./agkan-skills`, review and trust the plugin, then check the hook in `/hooks`.
 
 Run the guard's tests with:
 
@@ -349,7 +354,8 @@ agkan-skills/
 ├── hooks.json                # agy lifecycle hooks (agkan-env-guard)
 ├── hooks/
 │   ├── env-guard.mjs         # PreToolUse hook denying environment dumps
-│   └── env-guard.test.mjs    # Hook tests (node --test)
+│   ├── env-guard.test.mjs    # Hook tests (node --test)
+│   └── hooks.json           # Claude Code, Codex CLI, and Grok Build Terminal UI hooks
 ├── skills/
 │   ├── agkan/
 │   │   └── SKILL.md          # Core task management skill

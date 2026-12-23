@@ -1,15 +1,10 @@
-// agy PreToolUse hook: deny shell commands that dump the whole environment.
-// stdin:  {"toolCall":{"name":"run_command","args":{"CommandLine":"..."}}, ...}
-// stdout: {"decision":"deny","reason":"..."} or {"decision":"ask"} (defer to agy's normal permission flow).
-// agy 1.1.27 treats a response without `decision` (e.g. `{}`) as a deny with an empty reason,
-// so the pass-through case must be explicit. "ask" respects allow rules and cached approvals;
-// "allow" would bypass the user's permission prompts for every command.
-
 import { basename } from "node:path";
+import { pathToFileURL } from "node:url";
 
 export const DENY_REASON =
   "環境変数の一覧表示は禁止。必要な変数は `printenv NAME` で個別に参照すること";
 export const PASS_DECISION = Object.freeze({ decision: "ask" });
+const DEFER_DECISION = Object.freeze({ decision: "defer" });
 
 const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh"]);
 const COMMAND_PREFIXES = new Set(["sudo", "command", "builtin", "exec", "time", "nice", "nohup", "xargs"]);
@@ -197,19 +192,47 @@ function tokenize(segment) {
   return tokens;
 }
 
+function hookResponse(payload) {
+  if (typeof payload?.tool_name === "string" && payload.tool_name) {
+    const result = evaluateCommand(payload.tool_input?.command);
+    if (result.decision !== "deny") return {};
+    return {
+      hookSpecificOutput: {
+        hookEventName: "PreToolUse",
+        permissionDecision: "deny",
+        permissionDecisionReason: result.reason,
+      },
+    };
+  }
+
+  if (typeof payload?.toolName === "string" && payload.toolName) {
+    const result = evaluateCommand(payload.toolInput?.command);
+    return result.decision === "deny" ? result : DEFER_DECISION;
+  }
+
+  const commandLine = payload?.toolCall?.args?.CommandLine;
+  if (typeof commandLine === "string") return evaluateCommand(commandLine);
+}
+
+function unreadableInputResponse() {
+  if (process.env.GROK_HOOK_EVENT === "pre_tool_use") return DEFER_DECISION;
+  if (process.env.CLAUDE_PLUGIN_ROOT) return {};
+  // agy treats an empty response as a denial, even when stdin cannot be parsed.
+  return PASS_DECISION;
+}
+
 async function main() {
-  let decision = PASS_DECISION;
+  let response;
   try {
     let input = "";
     for await (const chunk of process.stdin) input += chunk;
-    const payload = JSON.parse(input);
-    decision = evaluateCommand(payload?.toolCall?.args?.CommandLine);
+    response = hookResponse(JSON.parse(input));
   } catch {
-    decision = PASS_DECISION;
+    // Leave the decision to the host when stdin fails to parse.
   }
-  process.stdout.write(JSON.stringify(decision));
+  process.stdout.write(JSON.stringify(response ?? unreadableInputResponse()));
 }
 
-if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   await main();
 }

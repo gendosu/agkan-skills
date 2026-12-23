@@ -242,9 +242,14 @@ agy plugin install ./agkan-skills
 
 これで全スキルと `agkan-env-guard` フックが一度に登録されます。以前 `~/.agents/skills/agkan*` に手動コピーしたスキルがある場合は、プラグインと二重登録になるため削除してください。
 
-#### 環境変数ガード（`agkan-env-guard`）
+### 環境変数ガード（`agkan-env-guard`）
 
-プラグインには `PreToolUse` フック（`hooks/env-guard.mjs`）が同梱されており、環境変数一式をモデルに送ってしまう `run_command`（`env`、`printenv`、`env | grep`、`export -p`、`declare -x`、引数なしの `set`、`/proc/*/environ` の読み出し、`process.env` を丸ごと出力する `node -e`、`os.environ` を丸ごと出力する `python -c` など。`$(...)`・バッククォート・`eval`・`sh -c` の内側も検査します）を deny します。`printenv NAME`、`echo $NAME`、`env FOO=1 cmd`、`#!/usr/bin/env node` のような個別参照・通常利用は許可されます。deny 時にはエージェントへ「必要な変数は `printenv NAME` で個別に参照すること」という理由が返るため、作業は止まらずに続行できます。それ以外のコマンドには `{"decision": "ask"}` を返し、agy 通常の許可フロー（allow ルール・承認キャッシュ・`--dangerously-skip-permissions`）に委ねます（agy 1.1.27 は空の `{}` 応答を deny として扱うため、フックは `{}` を返しません）。ガードはプラグインを入れた agy セッション全体で有効です（agkan board からの起動に限りません）。`PATH` 上に `node` が必要です。
+プラグインには `PreToolUse` フック（`hooks/env-guard.mjs`）が同梱されており、環境変数一式をモデルに送ってしまうシェルコマンド（`env`、`printenv`、`env | grep`、`export -p`、`declare -x`、引数なしの `set`、`/proc/*/environ` の読み出し、`process.env` を丸ごと出力する `node -e`、`os.environ` を丸ごと出力する `python -c` など。`$(...)`・バッククォート・`eval`・`sh -c` の内側も検査します）を deny します。`printenv NAME`、`echo $NAME`、`env FOO=1 cmd`、`#!/usr/bin/env node` のような個別参照・通常利用は各 CLI の許可フローに従います。deny 時にはエージェントへ「必要な変数は `printenv NAME` で個別に参照すること」という理由を返します。`PATH` 上に `node` が必要です。
+
+- **agy（Antigravity CLI）** はインストール済みプラグインのルートにある `hooks.json` を読み込みます。通常のコマンドには `{"decision":"ask"}` を返し、agy の許可フローに委ねます。
+- **Claude Code** は有効なプラグインの `hooks/hooks.json` を読み込みます。
+- **Codex CLI** は有効なプラグインの `hooks/hooks.json` を読み込みます。ローカルまたは設定済みのマーケットプレイス経由でインストールし、`/hooks` で同梱フックを確認して信頼します。[Codex のマーケットプレイス設定](https://developers.openai.com/plugins/build/plugins#add-a-marketplace-from-the-cli)
+- **Grok Build（Terminal UI）** は有効なプラグインの `hooks/hooks.json` を読み込みます。`grok plugin install ./agkan-skills` でインストールし、プラグインを確認して信頼したうえで、`/hooks` でフックを確認します。
 
 ガードのテストは次で実行できます:
 
@@ -349,7 +354,8 @@ agkan-skills/
 ├── hooks.json                # agy ライフサイクルフック（agkan-env-guard）
 ├── hooks/
 │   ├── env-guard.mjs         # 環境変数一覧表示を deny する PreToolUse フック
-│   └── env-guard.test.mjs    # フックのテスト（node --test）
+│   ├── env-guard.test.mjs    # フックのテスト（node --test）
+│   └── hooks.json           # Claude Code、Codex CLI、Grok Build Terminal UI のフック
 ├── skills/
 │   ├── agkan/
 │   │   └── SKILL.md          # コアタスク管理スキル

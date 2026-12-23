@@ -106,8 +106,9 @@ for (const cmd of allowed) {
   });
 }
 
-function runHook(stdin) {
-  const result = spawnSync(process.execPath, [script], { input: stdin, encoding: "utf8" });
+function runHook(stdin, hookEnv) {
+  const env = { ...process.env, CLAUDE_PLUGIN_ROOT: "", GROK_HOOK_EVENT: "", ...hookEnv };
+  const result = spawnSync(process.execPath, [script], { input: stdin, encoding: "utf8", env });
   return { status: result.status, stdout: result.stdout, stderr: result.stderr };
 }
 
@@ -141,3 +142,71 @@ test("cli: passes through when CommandLine is missing", () => {
   assert.equal(out.status, 0);
   assert.deepEqual(JSON.parse(out.stdout), PASS_DECISION);
 });
+
+for (const [format, toolPayload, deny, pass] of [
+  [
+    "tool_name/tool_input",
+    (command) => ({ tool_name: "Bash", tool_input: { command } }),
+    {
+      hookSpecificOutput: {
+        hookEventName: "PreToolUse",
+        permissionDecision: "deny",
+        permissionDecisionReason: DENY_REASON,
+      },
+    },
+    {},
+  ],
+  [
+    "toolName/toolInput",
+    (command) => ({ toolName: "run_terminal_command", toolInput: { command } }),
+    { decision: "deny", reason: DENY_REASON },
+    { decision: "defer" },
+  ],
+]) {
+  for (const [label, command, expected] of [
+    ["denies an environment dump", "env", deny],
+    ["passes through an ordinary command", "printenv NAME", pass],
+    ["passes through an empty command", "", pass],
+    ["passes through a missing command", undefined, pass],
+    ["passes through a non-string command", ["env"], pass],
+  ]) {
+    test(`cli: ${format} ${label}`, () => {
+      const out = runHook(JSON.stringify(toolPayload(command)));
+      assert.equal(out.status, 0);
+      assert.equal(out.stderr, "");
+      assert.deepEqual(JSON.parse(out.stdout), expected);
+    });
+  }
+}
+
+for (const [label, input] of [
+  ["empty stdin", ""],
+  ["a null payload", "null"],
+  ["an unknown payload", JSON.stringify({ tool: "shell", command: "env" })],
+  ["an invalid tool name", JSON.stringify({ tool_name: {}, tool_input: { command: "env" } })],
+]) {
+  test(`cli: passes through ${label}`, () => {
+    const out = runHook(input);
+    assert.equal(out.status, 0);
+    assert.equal(out.stderr, "");
+    assert.deepEqual(JSON.parse(out.stdout), PASS_DECISION);
+  });
+}
+
+for (const [label, env, expected] of [
+  ["shared plugin", { CLAUDE_PLUGIN_ROOT: here }, {}],
+  [
+    "camel-case hook runner",
+    { CLAUDE_PLUGIN_ROOT: here, GROK_HOOK_EVENT: "pre_tool_use" },
+    { decision: "defer" },
+  ],
+]) {
+  test(`cli: ${label} defers when stdin cannot identify the format`, () => {
+    for (const input of ["", "not json", "{}", '{"toolCall":"unknown"}']) {
+      const out = runHook(input, env);
+      assert.equal(out.status, 0);
+      assert.equal(out.stderr, "");
+      assert.deepEqual(JSON.parse(out.stdout), expected);
+    }
+  });
+}
