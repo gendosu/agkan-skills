@@ -57,7 +57,7 @@ TASK_JSON=$(agkan task get <id> --json)
 BRANCH=$(echo "$TASK_JSON" | jq -r '.task.branch // empty')
 ```
 
-**Resolve the effective base.** Case A, Step 6, and Step 9 use the branch this task's work is based on. Run this snippet whenever one of them needs `EFFECTIVE_BASE`, so a blocker PR that merged in the meantime is no longer used:
+**Resolve the effective base.** Case A and Step 6 use the branch this task's work is based on. Run this snippet whenever one of them needs `EFFECTIVE_BASE`, so a blocker PR that merged in the meantime is no longer used:
 
 ```bash
 DEFAULT_BRANCH=$(git symbolic-ref refs/remotes/origin/HEAD 2>/dev/null | sed 's@^refs/remotes/origin/@@')
@@ -282,7 +282,12 @@ agkan task update <id> --file /tmp/agkan_checkbox_$$.md
 > Avoid duplicating a review already completed with equivalent scope. Otherwise, use
 > an independent review when available, or perform the same checks directly.
 
-Resolve `EFFECTIVE_BASE` (snippet in Step 2) and use it as the diff base, so the blocker's changes are not reviewed again while its PR is open.
+Fetch `origin` and read the open PR's current base with
+`gh pr view <PR URL> --json baseRefName -q .baseRefName`. Use that branch as
+the effective base for the full three-dot diff, including all task commits from
+earlier sessions and excluding the blocker's changes while the PR is stacked.
+If resolving the base or reading the diff fails, or the diff is empty, record the
+reason and stop with the task `in_progress`.
 
 Before updating the task status, review the implementation. When using a
 general-purpose sub-agent, substitute `<REVIEW_MODEL>` and `<REVIEW_EFFORT>`
@@ -317,10 +322,15 @@ Thoroughness/effort level: <REVIEW_EFFORT>
 )
 ```
 
-If the code reviewer identifies critical issues, fix them, rerun the affected
-checks from Step 4 before committing the fixes, and push. Update the PR's
-verification section using the latest results (Step 6). Apply Step 4's failure
-and "Not run" rules to these reruns.
+Fix all critical findings. Fix major findings or record the reason for leaving
+each one in the PR body, preserving the rest. Minor fixes are optional.
+
+Before fixing findings, record the reviewed HEAD SHA. Rerun the affected checks
+from Step 4 before committing fixes, push the fixes, and update the PR's
+verification section (Step 6). Re-review only the fix diff
+(`git diff <previously-reviewed-sha> HEAD`). After at most two re-review rounds,
+if a critical finding remains, record it in the task body and stop with the task
+`in_progress`.
 
 ### 10. Update Task to Review
 
@@ -332,7 +342,8 @@ Only execute this step if implementation succeeded — specifically, if ALL of t
 - `git push` completed without errors
 - PR was created or already exists
 - Step 4's verification requirements are satisfied and the PR contains the latest evidence (Step 6)
-- Checklist items were updated when applicable (Step 8), and the implementation was reviewed (Step 9)
+- Checklist items were updated when applicable (Step 8)
+- The full, non-empty PR diff was reviewed, any fixes were re-reviewed, and all critical and major findings were handled as required in Step 9
 
 > **Scope note**: The interruption guard below applies **only to this status
 > transition decision** — not to Steps 4–9. If a confirmation or interruption

@@ -86,6 +86,13 @@ agkan task update <id> --branch <branch-name>
 
 ### 3. Implementation
 
+On the default branch, record the full `git rev-parse HEAD` SHA as task metadata
+(`agkan task meta set <id> review_base <sha>`) before the first task commit.
+On resume, read `agkan task meta get <id> review_base --json` and reuse
+`.data.value`; never overwrite it with the current tip. If task commits may
+already exist and the original base cannot be established, record the problem
+in the task body and stop with the task `in_progress`.
+
 Implement according to the task requirements.
 
 Refer to /key-guidelines during implementation to maintain code quality.
@@ -178,7 +185,17 @@ agkan task update <id> --file /tmp/agkan_checkbox_$$.md
 > Avoid duplicating a review already completed with equivalent scope. Otherwise, use
 > an independent review when available, or perform the same checks directly.
 
-Before updating the task status, perform a self-review of the implementation using a general-purpose sub-agent. Substitute `<REVIEW_MODEL>` and `<REVIEW_EFFORT>` with the values fetched in Step 0:
+Review the full diff of this task, including commits from earlier sessions.
+Resolve the repository's default branch and fetch `origin`. On a task branch,
+use `git merge-base origin/<default-branch> HEAD` for `<review-base>`. On the
+default branch, re-read the SHA saved in Step 3, even after pushing has advanced
+`origin/<default-branch>`. Confirm the chosen SHA is an ancestor of HEAD. If
+base resolution fails, the diff cannot be read, or the diff is empty, record the
+reason in the task body and stop with the task `in_progress`.
+
+Before updating the task status, review the implementation. When using a
+general-purpose sub-agent, substitute `<REVIEW_MODEL>` and `<REVIEW_EFFORT>`
+with the values fetched in Step 0:
 
 ```
 Delegate(
@@ -192,7 +209,7 @@ Task #<id>: <title>
 Task body:
 <body>
 
-Review the git changes (run `git diff HEAD~1 HEAD` to see them) against the original plan and coding standards. Check for correctness, security issues, and code quality.
+Review the git changes (run `git diff <review-base> HEAD` to see them) against the original plan and coding standards. Check for correctness, security issues, and code quality.
 
 Report all issues found, each annotated with a severity (critical/major/minor) and a
 confidence level. Do not filter by severity in this report — filtering, if needed, is
@@ -209,18 +226,23 @@ Thoroughness/effort level: <REVIEW_EFFORT>
 )
 ```
 
-If the code reviewer identifies critical issues, fix them, rerun the affected
-checks from Step 4 before committing the fixes, and push. Update the task body's
-verification section with the latest results and apply Step 4's failure and
-"Not run" rules.
+Fix all critical findings. Fix major findings or record the reason for leaving
+each one in the task body, preserving the rest. Minor fixes are optional.
+
+Before fixing findings, record the reviewed HEAD SHA. Rerun the affected checks
+from Step 4 before committing fixes, push the fixes, and update the task body's
+verification section. Re-review only the fix diff
+(`git diff <previously-reviewed-sha> HEAD`). After at most two re-review rounds,
+if a critical finding remains, record it in the task body and stop with the task
+`in_progress`.
 
 ### 8. Update task to done
 
 Only execute this step if implementation succeeded — specifically, if ALL of the following conditions are met:
 
 > **Scope note**: The interruption guard below applies **only to this status
-> transition decision** — not to Steps 3–6. If a confirmation or interruption
-> occurred during implementation and has since been resolved, complete Steps 3–6
+> transition decision** — not to Steps 3–7. If a confirmation or interruption
+> occurred during implementation and has since been resolved, complete Steps 3–7
 > before evaluating the guard below.
 
 **Implementation succeeded** means ALL of the following:
@@ -228,6 +250,7 @@ Only execute this step if implementation succeeded — specifically, if ALL of t
 - Actual code/file changes were committed (not just task management operations)
 - `git push` completed without errors
 - Step 4's verification requirements are satisfied and the task body contains the latest evidence
+- The full, non-empty task diff was reviewed, any fixes were re-reviewed, and all critical and major findings were handled as required in Step 7
 
 **The following do NOT count as implementation:**
 - `agkan task comment add` (comment additions only)

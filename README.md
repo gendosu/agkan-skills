@@ -102,7 +102,7 @@ Implement a selected task in isolation, handle in_progress status updates, branc
 2. Resume the existing branch or create one. For a new branch, check whether it can be stacked on the blockers' open PRs.
 3. Implement and verify the task before committing
 4. Create or update the pull request with verification evidence
-5. Update completed checklist items and review the implementation
+5. Update completed checklist items and review the full PR diff
 6. Update task status to "review"
 
 ### 5. agkan-run-direct
@@ -143,7 +143,7 @@ Implement a selected task directly without creating a branch or PR and mark it a
 
 **Typical Flow:**
 1. Implement and verify the task before committing
-2. Commit and push the changes, record verification in the task body, and review the implementation
+2. Commit and push the changes, record verification in the task body, and review the full task diff
 3. Update task status to "done"
 
 ### 7. agkan-review
