@@ -286,6 +286,8 @@ If an error, permission denial, or user interruption occurs during implementatio
 > an existing `PR:` label was found (Case A below) — do not skip it for any other
 > reason, including approaching context limits.
 
+Do not include agkan task IDs in GitHub PR or issue titles, bodies, or comments, even when copying text from a task or commit. This applies to all formats, including prefixed IDs, bare numbers, and task URLs containing IDs.
+
 If a `PR:` label was found in the task body (Step 2, Case A), skip PR creation —
 the existing PR will be updated automatically when commits are pushed to the branch.
 
