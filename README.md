@@ -99,20 +99,20 @@ Implement a selected task in isolation, handle in_progress status updates, branc
 
 **Typical Flow:**
 1. Update task status to "in_progress"
-2. Resume the existing branch or create one. For a new branch, check whether it can be stacked on the blockers' open PRs.
-3. Implement the task
-4. Create or update the pull request
-5. Update completed checklist items and review the implementation
+2. Resume the recorded branch, recover it by task ID, or create one. Check stacking before recovering or creating an unrecorded branch.
+3. Implement and verify the task before committing
+4. Reuse an existing open PR or create one, and record verification evidence
+5. Update completed checklist items and review the full PR diff
 6. Update task status to "review"
 
 ### 5. agkan-run-direct
 
-Pick the highest priority "ready" task, implement it directly without creating a branch or PR, and mark it as done.
+Pick the highest priority "ready" task, implement it directly on its task branch without a PR, and mark it as done.
 
 **Use Cases:**
 - Selecting the next highest-priority task from the ready queue
 - Starting a development session with direct implementation (no PR workflow)
-- Following a structured execution workflow without branch management
+- Following a structured execution workflow without PR management
 
 **Priority Criteria:**
 1. Importance level (high → medium → low)
@@ -129,11 +129,11 @@ Pick the highest priority "ready" task, implement it directly without creating a
 
 ### 6. agkan-subtask-direct
 
-Implement a selected task directly without creating a branch or PR and mark it as complete.
+Implement a selected task directly on its task branch without a PR and mark it as complete.
 
 **Use Cases:**
 - Implementing a specific selected task without PR workflow
-- Committing changes directly to the current branch
+- Committing changes directly to the task branch
 - Updating task status to done after implementation
 
 **Important:**
@@ -142,9 +142,10 @@ Implement a selected task directly without creating a branch or PR and mark it a
 - Expects a task to be pre-selected
 
 **Typical Flow:**
-1. Implement the task
-2. Commit changes to the current branch
-3. Update task status to "done"
+1. Resume the recorded branch, recover it by task ID, or create one
+2. Implement and verify the task before committing
+3. Commit and push the changes, record verification in the task body, and review the full task diff
+4. Update task status to "done"
 
 ### 7. agkan-review
 
